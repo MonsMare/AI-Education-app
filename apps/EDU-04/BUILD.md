@@ -1,6 +1,6 @@
-# EDU-04 AI 學情診斷與教學改進工作流 v1.0
+# EDU-04 AI 學情診斷與教學改進工作流 v1.1
 
-状态：进入施工；Python 统计逻辑已在独立环境验证，HiAgent 节点接线和模型输出待用户实测。首版先验证核心闭环，暂不做文件解析、图表下载、跨测验对比、自动发消息或知识库扩充。全部测试资料均为合成数据。
+状态：v1.0 S01–S06 已完成，S07 未完成；运行时报 NameError: name 'handler' is not defined。v1.1 已修复代码入口，待 HiAgent 单节点及全流程复测。首版先验证核心闭环，暂不做文件解析、图表下载、跨测验对比、自动发消息或知识库扩充。全部测试资料均为合成数据。
 
 ## 交付物
 - [统计代码](analyze.py)：Python 3 标准库，无外部服务。
@@ -23,7 +23,7 @@
 首版采用文本粘贴，CSV使用英文逗号，含逗号的字段用双引号；每题单一知识点，题目表需覆盖试卷。得分格无记录或空值均算缺失，不补零；整名学生无任何行无法被识别为缺席，如需体现请提供至少一条空分记录。只上传匿名编号，禁止姓名、电话、学号等可识别信息。限制100名学生、50题、每个CSV 100000字符、数值最多四位小数。超过限制须拆分适当测验或后续调整，不能合并不同分母的比率。
 
 ## S03 代码节点 Analyze
-从 analyze.py 原样复制，输入绑定 start.scores_csv、start.questions_csv、start.pass_percent；如果节点只支持平台自带 main(args) 或 async 模板，保留实际入口协议并调用 analyze/main 逻辑，不能假设固定 SDK。预期返回四个 String：status、error、report_md、facts_json。若平台仅支持单个对象输出则选择其子字段或先适配接口。代码只读取输入、不访问网络；模型不接收原始成绩记录或学生编号列表。
+从 analyze.py 原样复制，输入绑定 start.scores_csv、start.questions_csv、start.pass_percent；v1.1 代码提供 async handler 入口，内部调用 run_analysis，避免被平台自身 main() 覆盖。保留原输入和输出变量绑定。入口已适配命名参数及常见字典调用方式；实际租户调用形态待复测。预期返回四个 String：status、error、report_md、facts_json。若平台仅支持单个对象输出则选择其子字段或先适配接口。代码只读取输入、不访问网络；模型不接收原始成绩记录或学生编号列表。
 - status = ok：有效数据；允许部分缺失，明确说明统计口径。
 - status = error：输入格式或数值错误，返回 error，不运行 LLM。
 - report_md：确定性统计，包含匿名分组名单；直接作为最终报告的第一部分。
@@ -82,3 +82,9 @@
 本地 Python 断言已通过：W01–W03数值、W04–W07错误/阈值、W09部分样本、全缺失拒绝、NaN拒绝、四位小数保留。W08/W10和平台节点行为尚未实测。
 
 反馈：S01–S07 完成/未完成，W01–W10 PASS/FAIL/未测；若代码入口或变量类型不一致，反馈节点模板及字段截图即可，不需自行改写整个逻辑。
+
+## v1.1 入口适配修复（2026-12-07）
+- 用户反馈 S01–S06 完成，S07 未完成，W01–W10 未测；CSV 原文作为 String 输入，运行时在 `await call_function(handler, inputs)` 抛出 NameError。由此确认运行时需要 handler，未执行统计逻辑；不将故障归因于 CSV。
+- 修复：仅替换 Analyze 代码，原 main 改名 run_analysis，增加 async handler 适配命名参数、字典输入、常见包裹参数；保留既定统计逻辑、输入输出契约、所有节点和 CSV。
+- 独立环境测试：五种调用形式输出一致；有效样本均分16.67、及格率33.33%、分数加减法51.43%；越界、重复、空输入正确返回 error。尚未验证平台真实 call_function 参数派发。
+- S08：替换 analyze.py 代码，先单节点调试原始样例；W00 检查无 NameError、status=ok、error 为空、report_md/facts_json 非空。成功后进行原 W01–W10；如再次报错，仅反馈完整错误及默认 Python 入口模板，不重建节点。
