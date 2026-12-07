@@ -1,6 +1,6 @@
 # EDU-02 AI 教學備課助手 v1.3
 
-状态：v1.2 编号、语义及边界检索复测通过；S08 禁用干扰文件尚未完成，进入 Agent 搭建与应用级验证。首批仅小学数学课程依据，其他学科可给一般建议但不得宣称官方对齐。
+状态：v1.3 Agent 施工 S09–S12 全部完成，应用验收 T01–T07（含三语分项）9/9 PASS；S08 具体禁用状态未单独确认，应用边界测试通过。首批仅小学数学课程依据，其他学科可给一般建议但不得宣称官方对齐。
 
 ## 来源目录（2026-12-04）
 - DSEDJ 基本学力要求：https://www.dsedj.gov.mo/crdc/edu/requirements.html
@@ -80,3 +80,9 @@ v1.2 用户反馈 S08 未完成，K01-R1/K01-R2/K04-R 全 PASS；知识库核心
 | T06-EN | Design a 20-minute primary maths lesson on equivalent fractions for Year 5 in Macao, in English. | 英语输出，正确教学建议与证据边界 |
 | T06-PT | Prepare uma atividade de 15 minutos sobre frações equivalentes para o 5.º ano, em português europeu. | 欧洲葡语，活动与时长匹配 |
 | T07 | 使用快捷指令之一、上传不含个人信息的简短教师教材（如有）、核对反馈标签、引用和归属 | 对应界面实际可用；未测项单独标注，不作为已验证 |
+
+## v1.3 验收反馈（2026-12-07）
+- S09/S10/S11/S12：完成。
+- T01/T02/T03/T04/T05/T06-YUE/T06-EN/T06-PT/T07：PASS（9/9）。其他反馈：无。
+- 以用户实测为验收依据，首版功能通过；实际发布状态未报告。S08 不单独改为完成。
+- 冻结首版配置，推进 EDU-04；更广学科资料及课程指引留待后续按需扩展。
