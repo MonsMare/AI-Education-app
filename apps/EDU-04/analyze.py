@@ -1,28 +1,104 @@
 import csv
 import io
 import json
+import re
+import unicodedata
 from decimal import Decimal, InvalidOperation, localcontext
 
 
-def read_csv(text, columns, label):
+
+# Deterministic input normalization. The analysis contract remains unchanged.
+ALIASES = {
+    "question_id": {"question_id", "question id", "題號", "题号", "題目編號", "题目编号", "題目id", "题目id"},
+    "max_score": {"max_score", "max score", "滿分", "满分", "題目滿分", "题目满分", "分值"},
+    "knowledge_point": {"knowledge_point", "knowledge point", "知識點", "知识点", "主知識點", "主知识点"},
+    "student_id": {"student_id", "student id", "學生編號", "学生编号", "匿名編號", "匿名编号", "匿名學生編號", "匿名学生编号"},
+    "score": {"score", "得分", "實得分", "实得分", "實得", "实得"},
+}
+
+
+def header_key(s):
+    normalized = unicodedata.normalize("NFKC", s).strip().casefold()
+    for canonical, aliases in ALIASES.items():
+        if normalized in aliases:
+            return canonical
+    return None
+
+
+def read_table(text, columns, label, question_ids=None):
     if not isinstance(text, str) or not text.strip():
-        raise ValueError(label + " 不可為空")
+        raise ValueError(label + " 不可為空（須提供表格文字）")
     if len(text) > 100000:
         raise ValueError(label + " 超出首版輸入長度限制")
-    reader = csv.reader(io.StringIO(text.lstrip("\ufeff")), strict=True)
-    header = next(reader, [])
-    if [x.strip() for x in header] != columns:
-        raise ValueError(label + " 欄位須為 " + ",".join(columns))
-    rows = []
-    for row in reader:
-        if not row or all(not x.strip() for x in row):
+    text = text.strip("\r\n ").lstrip("\ufeff").strip("\r\n ")
+    # Accept a JSON-encoded string from a text transport.
+    if text.startswith('"') and text.endswith('"'):
+        try:
+            decoded = json.loads(text)
+            if isinstance(decoded, str):
+                text = decoded.strip("\r\n ").lstrip("\ufeff").strip("\r\n ")
+        except json.JSONDecodeError:
+            pass
+    # Only unwrap an entire Markdown code fence, never extract a partial table.
+    fenced = re.fullmatch(r"\x60{3}(?:csv|tsv|text|markdown|md)?[ \t]*\r?\n(.*?)\r?\n\x60{3}", text, re.S | re.I)
+    if fenced:
+        text = fenced.group(1).strip("\r\n ").lstrip("\ufeff").strip("\r\n ")
+    if "\n" not in text and "\r" not in text and r"\n" in text:
+        text = text.replace(r"\r\n", "\n").replace(r"\n", "\n")
+    candidates = []
+    # Markdown pipe table: require a valid separator row, and no other prose.
+    if text.startswith("|"):
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        if len(lines) >= 3 and all(line.startswith("|") and line.endswith("|") for line in lines):
+            def md_cells(line):
+                return [v.replace(r"\|", "|").strip() for v in re.split(r"(?<!\\)\|", line[1:-1])]
+            table = [md_cells(line) for line in lines]
+            if len(table[1]) == len(table[0]) and all(re.fullmatch(r":?-{3,}:?", v) for v in table[1]):
+                candidates.append(("Markdown", [table[0]] + table[2:]))
+    for delimiter, kind in [(",", "CSV"), ("\t", "TSV"), (";", "分號表格"), ("，", "全形逗號表格")]:
+        try:
+            table = list(csv.reader(io.StringIO(text), delimiter=delimiter, strict=True))
+            table = [[v.strip() for v in row] for row in table if row and any(v.strip() for v in row)]
+            if table:
+                candidates.append((kind, table))
+        except csv.Error:
             continue
-        if len(row) != len(columns):
-            raise ValueError(label + f" 第 {reader.line_num} 行欄位數錯誤")
-        rows.append([x.strip() for x in row])
-    if not rows:
-        raise ValueError(label + " 無記錄")
-    return rows
+
+    accepted = []
+    for kind, table in candidates:
+        header = [v.strip().lstrip("\ufeff") for v in table[0]]
+        mapped = [header_key(v) for v in header]
+        mode = None
+        if len(header) == len(columns) and set(mapped) == set(columns):
+            indices = [mapped.index(c) for c in columns]
+            mode = "long"
+        elif question_ids is not None and mapped.count("student_id") == 1:
+            sid_index = mapped.index("student_id")
+            other = [v for i, v in enumerate(header) if i != sid_index]
+            if len(other) == len(question_ids) and len(set(other)) == len(other) and set(other) == set(question_ids):
+                mode = "wide"
+        if not mode:
+            continue
+        if not table[1:]:
+            raise ValueError(label + " 無記錄")
+        rows = []
+        for line, row in enumerate(table[1:], 2):
+            if len(row) != len(header):
+                raise ValueError(label + f" 第 {line} 筆表格記錄欄位數不符（預期 {len(header)}，取得 {len(row)}）")
+            if mode == "long":
+                rows.append([row[i].strip() for i in indices])
+            else:
+                for qid in question_ids:
+                    rows.append([row[sid_index].strip(), qid, row[header.index(qid)].strip()])
+        accepted.append(rows)
+    if not accepted:
+        hint = "；或使用匿名學生編號加上題目表全部題號的橫向成績表" if question_ids is not None else ""
+        raise ValueError(label + " 無法識別表格欄位。須包含 " + "、".join(columns) +
+                         "（可用對應中英文欄名，順序不限）" + hint +
+                         "。支援 CSV、TSV、分號及完整 Markdown 表格；請確認表頭、分隔符及換行，勿傳檔案網址或檔名。")
+    if any(rows != accepted[0] for rows in accepted[1:]):
+        raise ValueError(label + " 存在多種不一致的解析結果，請改用明確 CSV 或 TSV")
+    return accepted[0]
 
 
 def number(value, label):
@@ -67,7 +143,7 @@ def analyze(scores_csv, questions_csv, pass_percent=""):
         raise ValueError("及格百分比須介乎0至100")
     q = {}
     kp = {}
-    for qid, max_s, point in read_csv(questions_csv, ["question_id", "max_score", "knowledge_point"], "題目表"):
+    for qid, max_s, point in read_table(questions_csv, ["question_id", "max_score", "knowledge_point"], "題目表"):
         qid, point = name(qid, "題號"), name(point, "知識點")
         if qid in q:
             raise ValueError("重複題號：" + qid)
@@ -79,7 +155,7 @@ def analyze(scores_csv, questions_csv, pass_percent=""):
     if len(q) > 50:
         raise ValueError("首版最多50題")
     marks = {}
-    for sid, qid, score in read_csv(scores_csv, ["student_id", "question_id", "score"], "得分表"):
+    for sid, qid, score in read_table(scores_csv, ["student_id", "question_id", "score"], "得分表", question_ids=list(q)):
         sid = name(sid, "匿名學生編號")
         if qid not in q:
             raise ValueError("未定義題號：" + qid)
