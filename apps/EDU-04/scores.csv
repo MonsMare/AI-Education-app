@@ -1,0 +1,13 @@
+student_id,question_id,score
+S01,Q1,10
+S01,Q2,8
+S01,Q3,7
+S02,Q1,6
+S02,Q2,5
+S02,Q3,4
+S03,Q1,4
+S03,Q2,2
+S03,Q3,4
+S04,Q1,8
+S04,Q2,
+S04,Q3,6
