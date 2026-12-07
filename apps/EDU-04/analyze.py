@@ -156,7 +156,7 @@ def analyze(scores_csv, questions_csv, pass_percent=""):
     return "\n".join(lines), json.dumps(facts, ensure_ascii=False)
 
 
-def main(scores_csv, questions_csv, pass_percent=""):
+def run_analysis(scores_csv, questions_csv, pass_percent=""):
     try:
         with localcontext() as ctx:
             ctx.prec = 40
@@ -164,3 +164,19 @@ def main(scores_csv, questions_csv, pass_percent=""):
         return {"status": "ok", "error": "", "report_md": report, "facts_json": facts}
     except (ValueError, csv.Error, InvalidOperation) as exc:
         return {"status": "error", "error": "資料校驗未通過：" + str(exc), "report_md": "", "facts_json": ""}
+
+# HiAgent entry point: platform supplies handler and may own main().
+async def handler(scores_csv=None, questions_csv=None, pass_percent="", **kwargs):
+    # Support either named inputs or an input mapping passed as one argument.
+    if isinstance(scores_csv, dict) and questions_csv is None:
+        params = scores_csv
+    elif scores_csv is None and questions_csv is None:
+        params = kwargs.get("inputs", kwargs.get("args", kwargs.get("params", kwargs)))
+    else:
+        return run_analysis(scores_csv, questions_csv, pass_percent)
+
+    if isinstance(params, dict) and "params" in params and isinstance(params["params"], dict):
+        params = params["params"]
+    if not isinstance(params, dict):
+        return {"status": "error", "error": "輸入參數格式錯誤，請檢查代碼節點變量綁定。", "report_md": "", "facts_json": ""}
+    return run_analysis(params.get("scores_csv"), params.get("questions_csv"), params.get("pass_percent", ""))
